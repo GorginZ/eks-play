@@ -84,8 +84,6 @@ resource "aws_vpc_security_group_egress_rule" "allow_all_traffic_ipv4" {
 
 
 resource "aws_iam_role" "bastion-host-instance-role" {
-  # managed_policy_arns = var.bastion_host_policy.managed_policy_arns
-  managed_policy_arns = ["arn:aws:iam::aws:policy/service-role/AmazonEC2RoleforSSM", "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"]
   assume_role_policy = jsonencode({
     "Version" : "2012-10-17",
     "Statement" : [
@@ -100,8 +98,19 @@ resource "aws_iam_role" "bastion-host-instance-role" {
   })
 }
 
+resource "aws_iam_role_policy_attachment" "bastion_ssm" {
+  role       = aws_iam_role.bastion-host-instance-role.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_role_policy_attachments_exclusive" "bastion_ssm" {
+  role_name   = aws_iam_role.bastion-host-instance-role.name
+  policy_arns = ["arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"]
+}
+
 resource "aws_iam_instance_profile" "bastion-host-instance-profile" {
-  role = aws_iam_role.bastion-host-instance-role.name
+  role       = aws_iam_role.bastion-host-instance-role.name
+  depends_on = [aws_iam_role_policy_attachment.bastion_ssm, aws_iam_role_policy_attachments_exclusive.bastion_ssm]
   tags = {
     Terraform   = "true"
     Environment = "dev"
