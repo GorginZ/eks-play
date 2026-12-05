@@ -41,7 +41,7 @@ variable "control_plane_subnet_ids" {
 
 variable "instance_types" {
   type    = list(string)
-  default = ["t2.nano"]
+  default = ["t3.micro"]
 }
 
 variable "security_group_ids" {

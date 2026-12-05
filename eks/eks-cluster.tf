@@ -1,8 +1,7 @@
 
 locals {
-  name            = "eks-play"
-  cluster_version = "1.29"
-  cluster_additional_security_group_ids = concat(var.security_group_ids, [aws_security_group.allow_vpc_all.id]) #allow all vpc for now just so I can use my bastion easily
+  name               = "eks-play"
+  kubernetes_version = "1.37"
   #   region          = "ap-southeast-2"
   #   azs      = slice(var.aws_availability_zones.available.names, 0, 2)
 
@@ -13,15 +12,15 @@ locals {
 
 module "eks" {
   source  = "terraform-aws-modules/eks/aws"
-  version = "~> 20.0"
+  version = "~> 21.0"
 
-  cluster_name    = local.name
-  cluster_version = local.cluster_version
+  name               = local.name
+  kubernetes_version = local.kubernetes_version
 
-  cluster_endpoint_public_access       = false #CIS
-  cluster_endpoint_public_access_cidrs = []    #ah none thanks
+  endpoint_public_access       = false #CIS
+  endpoint_public_access_cidrs = []    #ah none thanks
 
-  cluster_addons = {
+  addons = {
     coredns = {
       most_recent = true
     }
@@ -29,7 +28,8 @@ module "eks" {
       most_recent = true
     }
     vpc-cni = {
-      most_recent = true
+      most_recent   = true
+      before_compute = true
     }
   }
 
@@ -37,21 +37,18 @@ module "eks" {
   subnet_ids = var.private_subnet_ids
   #   cluster_service_ipv4_cidr = let's see what it gives me first 
   #   control_plane_subnet_ids = var.control_plane_subnet_ids  if ommitted uses subnet_ids
-  cluster_additional_security_group_ids = local.bastion_instance_security_group_ids 
+  additional_security_group_ids = local.bastion_instance_security_group_ids
 
   # EKS Managed Node Group(s)
-  eks_managed_node_group_defaults = {
-    instance_types = var.instance_types
-  }
-
   eks_managed_node_groups = {
     example = {
       min_size     = 1
       max_size     = 2
       desired_size = 1
 
-      instance_types = ["t3.micro"]
-      capacity_type  = "SPOT"
+      instance_types    = var.instance_types
+      capacity_type     = "SPOT"
+      enable_monitoring = true
     }
   }
 

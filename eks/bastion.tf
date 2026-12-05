@@ -5,6 +5,7 @@ locals {
 
 module "ec2_instance" {
   source                 = "terraform-aws-modules/ec2-instance/aws"
+  version                = "~> 6.4.1"
   ami                    = "ami-0e326862c8e74c0fe"
   name                   = "eks-play-bastion"
   iam_instance_profile   = aws_iam_instance_profile.bastion-host-instance-profile.name
@@ -14,13 +15,8 @@ module "ec2_instance" {
   subnet_id              = var.private_subnet_ids[0] #not nicest but private sn a1 
   user_data              = <<EOF
   #!/bin/bash
-  sudo su
   yum install -y https://s3.amazonaws.com/ec2-downloads-windows/SSMAgent/latest/linux_amd64/amazon-ssm-agent.rpm
-  start amazon-ssm-agent
-  #install kubectl
-  curl -o kubectl https://amazon-eks.s3.us-west-2.amazonaws.com/1.18.9/2020-11-02/bin/linux/amd64/kubectl
-  chmod +x ./kubectl
-  mv ./kubectl /usr/local/bin/kubectl
+  systemctl enable --now amazon-ssm-agent
   EOF
 
   tags = {
@@ -83,8 +79,6 @@ resource "aws_vpc_security_group_egress_rule" "allow_all_traffic_ipv4" {
 
 
 resource "aws_iam_role" "bastion-host-instance-role" {
-  # managed_policy_arns = var.bastion_host_policy.managed_policy_arns
-  managed_policy_arns = ["arn:aws:iam::aws:policy/service-role/AmazonEC2RoleforSSM", "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"]
   assume_role_policy = jsonencode({
     "Version" : "2012-10-17",
     "Statement" : [
@@ -99,8 +93,19 @@ resource "aws_iam_role" "bastion-host-instance-role" {
   })
 }
 
+resource "aws_iam_role_policy_attachment" "bastion_ssm" {
+  role       = aws_iam_role.bastion-host-instance-role.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_role_policy_attachments_exclusive" "bastion_ssm" {
+  role_name   = aws_iam_role.bastion-host-instance-role.name
+  policy_arns = ["arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"]
+}
+
 resource "aws_iam_instance_profile" "bastion-host-instance-profile" {
-  role = aws_iam_role.bastion-host-instance-role.name
+  role       = aws_iam_role.bastion-host-instance-role.name
+  depends_on = [aws_iam_role_policy_attachment.bastion_ssm, aws_iam_role_policy_attachments_exclusive.bastion_ssm]
   tags = {
     Terraform   = "true"
     Environment = "dev"
