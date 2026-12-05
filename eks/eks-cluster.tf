@@ -1,13 +1,7 @@
 
 locals {
-<<<<<<< HEAD
   name               = "eks-play"
   kubernetes_version = "1.37"
-=======
-  name            = "eks-play"
-  cluster_version = "1.29"
-  cluster_additional_security_group_ids = concat(var.security_group_ids, [aws_security_group.allow_vpc_all.id]) #allow all vpc for now just so I can use my bastion easily
->>>>>>> main
   #   region          = "ap-southeast-2"
   #   azs      = slice(var.aws_availability_zones.available.names, 0, 2)
 
