@@ -5,6 +5,7 @@ locals {
 
 module "ec2_instance" {
   source                 = "terraform-aws-modules/ec2-instance/aws"
+  version                = "~> 6.4.1"
   ami                    = "ami-0e326862c8e74c0fe"
   name                   = "eks-play-bastion"
   iam_instance_profile   = aws_iam_instance_profile.bastion-host-instance-profile.name

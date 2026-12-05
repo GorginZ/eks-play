@@ -58,6 +58,11 @@ This will get the outputs from the VPC cloudformation stack. Fill in the rest yo
 
 ## Deploy the EKS cluster and bastion
 
+```bash
+docker compose run terraform -chdir=eks init -upgrade
+```
+
+
 
 We'll just use a local tf backend for now.
 Do a plan first if you'd like:
