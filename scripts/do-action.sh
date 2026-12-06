@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-set -euou pipefail
+set -euo pipefail
+
+aws_region="ap-southeast-2"
+vpc_stack_name="eks-vpc"
 
 usage() {
   echo "Usage: $0 <action>"
   echo "Actions:"
   echo "  deploy-eks-vpc: Deploy the EKS VPC stack"
-  echo "  seed-eks-play-tfvars-file: Seed the eks-play.tfvars file with the VPC stack outputs"
+  echo "  seed-tfvars-file: Seed eks/eks-play.tfvars from the VPC stack and current AWS identity"
   echo "  deploy-eks-cluster: Deploy the EKS cluster"
 }
 
@@ -14,61 +17,93 @@ if [ "$#" -ne 1 ]; then
   exit 1
 fi
 
-#need these to populate eks-play.tfvars file
 get_vpc_stack_outputs() {
-  vpc_id=$(docker compose run aws cloudformation describe-stacks --region ap-southeast-2 \
-    --stack-name eks-vpc \
-    --query 'Stacks[0].Outputs[?OutputKey==`VpcId`].OutputValue' \
+  local stack_outputs output_key output_value
+  vpc_id=""
+  vpc_cidr=""
+  private_subnet_ids=""
+  security_groups=""
+
+  stack_outputs=$(docker compose run --rm aws cloudformation describe-stacks \
+    --region "$aws_region" \
+    --stack-name "$vpc_stack_name" \
+    --query 'Stacks[0].Outputs[].[OutputKey,OutputValue]' \
     --output text)
-  echo "VpcId: $vpc_id"
-  subnet_ids=$(docker compose run aws cloudformation describe-stacks --region ap-southeast-2 \
-    --stack-name eks-vpc \
-    --query 'Stacks[0].Outputs[?OutputKey==`SubnetIds`].OutputValue' \
-    --output text)
-  private_subnet_ids=$(docker compose run aws cloudformation describe-stacks --region ap-southeast-2 \
-    --stack-name eks-vpc \
-    --query 'Stacks[0].Outputs[?OutputKey==`PrivateSubnetIds`].OutputValue' \
-    --output text)
-  echo "PrivateSubnetIds: $private_subnet_ids"
-  public_subnet_ids=$(docker compose run aws cloudformation describe-stacks --region ap-southeast-2 \
-    --stack-name eks-vpc \
-    --query 'Stacks[0].Outputs[?OutputKey==`PublicSubnetIds`].OutputValue' \
-    --output text)
-  echo "PublicSubnetIds: $public_subnet_ids"
-  security_groups=$(docker compose run aws cloudformation describe-stacks --region ap-southeast-2 \
-    --stack-name eks-vpc \
-    --query 'Stacks[0].Outputs[?OutputKey==`SecurityGroups`].OutputValue' \
-    --output text)
-  echo "SecurityGroups: $security_groups"
+
+  while IFS=$'\t' read -r output_key output_value; do
+    case "$output_key" in
+      VpcId) vpc_id=$output_value ;;
+      VpcCidr) vpc_cidr=$output_value ;;
+      PrivateSubnetIds) private_subnet_ids=$output_value ;;
+      SecurityGroups) security_groups=$output_value ;;
+    esac
+  done <<< "$stack_outputs"
+
+  if [[ -z "$vpc_cidr" || "$vpc_cidr" == "None" ]]; then
+    vpc_cidr=$(docker compose run --rm aws cloudformation describe-stacks \
+      --region "$aws_region" \
+      --stack-name "$vpc_stack_name" \
+      --query 'Stacks[0].Parameters[?ParameterKey==`VpcBlock`].ParameterValue' \
+      --output text)
+  fi
+
+  for output in VpcId VpcCidr PrivateSubnetIds SecurityGroups; do
+    case "$output" in
+      VpcId) output_value=$vpc_id ;;
+      VpcCidr) output_value=$vpc_cidr ;;
+      PrivateSubnetIds) output_value=$private_subnet_ids ;;
+      SecurityGroups) output_value=$security_groups ;;
+    esac
+    if [[ -z "$output_value" || "$output_value" == "None" ]]; then
+      echo "Required CloudFormation value '$output' is missing from stack '$vpc_stack_name'." >&2
+      return 1
+    fi
+  done
+}
+
+format_tf_list() {
+  local values=$1
+  values=${values//,/\", \"}
+  printf '["%s"]' "$values"
 }
 
 action=$1
 case $action in
   "deploy-eks-vpc")
-    stackname="eks-vpc"
     appname="eks-play"
-    docker compose run aws cloudformation deploy \
+    docker compose run --rm aws cloudformation deploy \
           --template-file ./00-vpc/cfn/eks-vpc.yaml \
-          --stack-name $stackname \
+          --stack-name "$vpc_stack_name" \
           --parameter-overrides \
-            Name=$appname \
-          --region ap-southeast-2 \
+            "Name=$appname" \
+          --region "$aws_region" \
           --no-fail-on-empty-changeset
-    echo "Deployed $stackname stack"
+    echo "Deployed $vpc_stack_name stack"
     ;;
   "seed-tfvars-file")
     get_vpc_stack_outputs
-    echo vpc_id = \"$vpc_id\" >> ./eks/eks-play.tfvars
-    #need to split these so it can be used as a list in terraform like ["subnet-1", "subnet-2"] ugly but make things faster us when tearing down/bringing up
-    echo private_subnet_ids = [\"$(echo $private_subnet_ids | sed 's/,/\",\"/g')\"] >> ./eks/eks-play.tfvars
-    echo public_subnet_ids = [\"$(echo $public_subnet_ids | sed 's/,/\",\"/g')\"] >> ./eks/eks-play.tfvars
-    echo subnet_ids = [\"$(echo $subnet_ids | sed 's/,/\",\"/g')\"] >> ./eks/eks-play.tfvars
-    echo security_group_ids = [\"$(echo $security_groups | sed 's/,/\",\"/g')\"] >> ./eks/eks-play.tfvars
-    docker compose run terraform -chdir=eks fmt
-    echo "#### NOW UPDATE eks-play.tfvars WITH THE OTHER REQUIRED VALUES" 
+    account_id=$(docker compose run --rm aws sts get-caller-identity \
+      --region "$aws_region" \
+      --query Account \
+      --output text)
+    if [[ -z "$account_id" || "$account_id" == "None" ]]; then
+      echo "Could not determine the AWS account ID from the current credentials." >&2
+      exit 1
+    fi
+
+    {
+      echo "# Generated by ./scripts/do-action.sh seed-tfvars-file"
+      printf 'account_id = "%s"\n' "$account_id"
+      printf 'region = "%s"\n' "$aws_region"
+      printf 'vpc_id = "%s"\n' "$vpc_id"
+      printf 'vpc_cidr = "%s"\n' "$vpc_cidr"
+      printf 'private_subnet_ids = %s\n' "$(format_tf_list "$private_subnet_ids")"
+      printf 'security_group_ids = %s\n' "$(format_tf_list "$security_groups")"
+    } > ./eks/eks-play.tfvars
+    echo "Seeded ./eks/eks-play.tfvars from the '$vpc_stack_name' stack and current AWS identity."
     ;;
   "deploy-eks-cluster")
-    docker compose run terraform -chdir=eks apply -var-file eks-play.tfvars;
+    docker compose run --rm terraform -chdir=eks apply -var-file eks-play.tfvars
     ;;
   *)
     echo "Invalid component to deploy"
