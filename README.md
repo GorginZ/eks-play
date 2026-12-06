@@ -48,7 +48,9 @@ This deploys a basic subnet that meets the networking requirements for an EKS cl
 
 ## Configure your tfvars
 
-This will get the outputs from the VPC cloudformation stack. Fill in the rest yourself:
+After deploying the VPC, this gets the required VPC values from the CloudFormation stack
+(including the VPC CIDR parameter for stacks created before that output was added) and the
+account ID from your current AWS credentials. It replaces `eks/eks-play.tfvars` each time:
 
 ```bash
 ./scripts/do-action.sh seed-tfvars-file 

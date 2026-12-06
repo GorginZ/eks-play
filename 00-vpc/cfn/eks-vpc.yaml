@@ -292,3 +292,7 @@ Outputs:
   VpcId:
     Description: The VPC Id
     Value: !Ref VPC
+
+  VpcCidr:
+    Description: The VPC CIDR range
+    Value: !Ref VpcBlock

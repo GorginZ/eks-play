@@ -6,14 +6,6 @@ variable "region" {
   type    = string
 }
 
-variable "aws_availability_zones" {
-  default = {
-    available = {
-      names = ["ap-southeast-2a", "ap-southeast-2b"]
-    }
-  }
-}
-
 variable "vpc_id" {
   type = string
 }
@@ -22,20 +14,7 @@ variable "vpc_cidr" {
   type = string
 }
 
-variable "subnet_ids" {
-  type        = list(string)
-  description = "Subnets for the EKS cluster, providing the private subnets for nodes"
-}
-
 variable "private_subnet_ids" {
-  type = list(string)
-}
-
-variable "public_subnet_ids" {
-  type = list(string)
-}
-
-variable "control_plane_subnet_ids" {
   type = list(string)
 }
 
